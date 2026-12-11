@@ -1,0 +1,84 @@
+name: Build v27probe Linux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl git make perl libtinfo6
+
+      - name: Install Theos
+        shell: bash
+        run: |
+          set -euo pipefail
+          CI=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          test -x "$HOME/theos/toolchain/linux/iphone/bin/clang"
+
+      - name: Install iOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/theos/sdks"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos/sdks-src"
+          cd "$HOME/theos/sdks-src"
+          git sparse-checkout set iPhoneOS14.5.sdk
+          cp -R "$HOME/theos/sdks-src/iPhoneOS14.5.sdk" "$HOME/theos/sdks/"
+          test -d "$HOME/theos/sdks/iPhoneOS14.5.sdk"
+
+      - name: Build dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          make clean || true
+          make -j2
+
+      - name: Collect dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          DYLIB="$(find .theos -type f -name 'v27probe.dylib' -print -quit)"
+          if [ -z "$DYLIB" ]; then
+            echo "v27probe.dylib not found"
+            find .theos -maxdepth 5 -type f -print || true
+            exit 1
+          fi
+          cp "$DYLIB" v27probe.dylib
+          ls -l v27probe.dylib
+
+      - name: Publish base64 output branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -w0 v27probe.dylib > v27probe.dylib.b64
+          git config user.name "workbuddy-bot"
+          git config user.email "workbuddy-bot@users.noreply.github.com"
+          git fetch origin build-output || true
+          git checkout -B build-output
+          git add -f v27probe.dylib.b64
+          if git diff --cached --quiet; then
+            echo "no b64 changes"
+          else
+            git commit -m "Publish built v27probe.dylib"
+          fi
+          git push --force origin build-output
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: v27probe-dylib-linux
+          path: v27probe.dylib
