@@ -1,0 +1,8 @@
+Package: com.vcamstable.v27probe
+Name: v27probe
+Version: 0.0.1
+Architecture: iphoneos-arm
+Description: Runtime camera callback probe for Aweme 39.9.0 / iOS 14.1
+Maintainer: local
+Author: local
+Section: Development
