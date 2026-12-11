@@ -1,0 +1,79 @@
+name: Build v27probe
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-13
+    env:
+      THEOS: ${{ github.workspace }}/theos
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$THEOS/sdks-src"
+          cd "$THEOS/sdks-src"
+          git sparse-checkout set iPhoneOS14.5.sdk
+          cp -R "$THEOS/sdks-src/iPhoneOS14.5.sdk" "$THEOS/sdks/"
+          test -d "$THEOS/sdks/iPhoneOS14.5.sdk"
+
+      - name: Lint plist
+        shell: bash
+        run: plutil -lint v27probe.plist
+
+      - name: Build dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          make clean || true
+          make -j2
+
+      - name: Collect dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          DYLIB="$(find .theos -type f -name 'v27probe.dylib' -print -quit)"
+          if [ -z "$DYLIB" ]; then
+            echo "v27probe.dylib not found"
+            find .theos -maxdepth 5 -type f -print || true
+            exit 1
+          fi
+          cp "$DYLIB" v27probe.dylib
+          ls -l v27probe.dylib
+
+      - name: Publish base64 output branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -b 0 v27probe.dylib > v27probe.dylib.b64
+          git config user.name "workbuddy-bot"
+          git config user.email "workbuddy-bot@users.noreply.github.com"
+          git fetch origin build-output || true
+          git checkout -B build-output
+          git add -f v27probe.dylib.b64
+          if git diff --cached --quiet; then
+            echo "no b64 changes"
+          else
+            git commit -m "Publish built v27probe.dylib"
+          fi
+          git push --force origin build-output
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: v27probe-dylib
+          path: v27probe.dylib
